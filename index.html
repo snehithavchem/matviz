@@ -1,0 +1,194 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Lattice Workbench</title>
+<meta name="claude:search" content="A crystal structure viewer in the style of VESTA. Load CIF files, highlight periodic images of an atom, cut slabs, match heterojunctions, and plot VASP band structures and DOS.">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eef1f5;--p:#fff;--t:#172033;--m:#5b667a;--l:#cfd6e0;--a:#2457d6;color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#141b29;--p:#1c2536;--t:#e8edf6;--m:#9aa6bc;--l:#34415a;--a:#7ea6ff;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#141b29;--p:#1c2536;--t:#e8edf6;--m:#9aa6bc;--l:#34415a;--a:#7ea6ff;color-scheme:dark}
+:root{box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--t);font:14px 'IBM Plex Sans',system-ui,sans-serif}
+header{display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:10px}h1{font-size:20px;margin:0 16px 0 0}
+button,input,select,textarea{font:inherit;color:var(--t);background:var(--p);border:1px solid var(--l);border-radius:5px;padding:5px 9px;max-width:100%}
+button{cursor:pointer}button.on{background:var(--a);color:var(--bg);border-color:var(--a)}
+main{display:flex;gap:10px;padding:0 10px 10px;flex-wrap:wrap}aside{flex:1 1 270px;max-width:360px;display:flex;flex-direction:column;gap:10px}
+section{background:var(--p);border:1px solid var(--l);border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:7px}
+#stage{flex:4 1 480px;min-width:0;height:75vh;background:var(--p);border:1px solid var(--l);border-radius:8px;overflow:hidden;touch-action:none}
+#plot{width:100%;height:100%;display:none}label{display:flex;justify-content:space-between;gap:8px;align-items:center;color:var(--m)}label input[type=number],label input.s{width:90px}input[type=file]{width:100%}small{color:var(--m)}textarea{height:90px;font-size:11px}
+header{background:var(--p);border-bottom:1px solid var(--l);margin-bottom:10px;padding:12px 16px}header button{border:0;border-bottom:3px solid transparent;border-radius:0;font-weight:600}header button.on{background:none;color:var(--a);border-color:var(--a)}
+main{display:grid;grid-template-columns:290px minmax(0,1fr) 270px;align-items:start}aside{max-width:none;max-height:calc(100vh - 80px);overflow:auto}
+#stage{position:relative;height:calc(100vh - 90px);min-height:420px;background:radial-gradient(circle,#31415f,#152033);color:#e6ecf7;border-radius:12px}#stage.plot{background:var(--p);color:var(--t)}
+.bar{position:absolute;display:flex;gap:4px;padding:4px;background:#111a2bcc;border:1px solid #ffffff22;border-radius:8px}.bar button{background:none;border:0;color:#e6ecf7}.bar button:hover,.bar button.on{background:#ffffff22}
+#views{top:10px;left:10px}#tools{right:10px;top:60px;flex-direction:column}#legend{left:10px;bottom:10px;flex-wrap:wrap;gap:12px;padding:6px 10px}#scale{position:absolute;right:14px;bottom:14px;border-bottom:2px solid;text-align:center}
+#shot{position:absolute;inset:8%;background:#152033;border:1px solid #fff5;padding:8px;text-align:center}#shot img{max-width:100%;max-height:90%}
+.kv{display:flex;justify-content:space-between;gap:8px}.kv b{text-align:right}
+@media(max-width:900px){main{grid-template-columns:1fr}aside{max-height:none}#stage{height:65vh}}
+</style></head><body>
+<header><h1>Lattice Workbench</h1><button data-t="view" class="on">Structure</button><button data-t="slab">Slab</button><button data-t="het">Heterojunction</button><button data-t="band">Bands and DOS</button></header>
+<main><aside>
+<section data-p="view"><label>Open CIF, POSCAR or CHGCAR</label><input type="file" id="cif">
+<label>Style<select id="style"><option value="ball">Ball and stick</option><option value="space">Space filling</option><option value="stick">Sticks</option></select></label>
+<label>Polyhedra around<input class="s" id="poly" placeholder="e.g. Na Ti"></label><div id="els"></div>
+<label>Click does<select id="mode"><option value="images">Show periodic images</option><option value="2">Measure distance</option><option value="3">Measure angle</option><option value="4">Measure dihedral</option></select></label>
+<label>Isosurface level<input type="range" id="iso" min="1" max="99" value="20"></label><small id="isov">Needs a CHGCAR.</small><label>Magnetic moments (OUTCAR)</label><input type="file" id="mag"><small>Load the matching POSCAR first. Red points along +z, blue along −z.</small>
+<label>Neighbour cells shown<select id="pad"><option value="0">None</option><option value="b" selected>Boundary images</option><option value="1">One on each side</option></select></label>
+<label>Supercell a b c<input class="s" id="sc" value="1 1 1"></label><label>Bonds<input type="checkbox" id="bonds" checked></label>
+<div><button data-v="a">View along a</button> <button data-v="b">b</button> <button data-v="c">c</button></div>
+<div id="info">Click an atom to see its periodic images. Drag to rotate, scroll to zoom.</div></section>
+<section data-p="slab" hidden><small>Cuts the structure currently in the viewer. Indices refer to its cell.</small>
+<label>Miller h k l<input class="s" id="hkl" value="1 1 1"></label><label>Repeat units<input type="number" id="layers" value="3" min="1"></label><label>Vacuum (Å)<input type="number" id="vac" value="15"></label><label>Termination shift (0–1)<input type="number" id="shift" value="0" step="0.05"></label><button id="cut">Cut slab</button></section>
+<section data-p="het" hidden><label>Substrate CIF</label><input type="file" id="f1" accept=".cif"><label>h k l<input class="s" id="h1" value="0 0 1"></label>
+<label>Film CIF (takes the strain)</label><input type="file" id="f2" accept=".cif"><label>h k l<input class="s" id="h2" value="0 0 1"></label>
+<label>Repeat units each<input type="number" id="hl" value="2"></label><label>Max area multiple<input type="number" id="maxn" value="16" max="30"></label><label>Interface gap (Å)<input type="number" id="gap" value="2.5"></label><label>Vacuum (Å)<input type="number" id="hv" value="15"></label><button id="match">Find matches</button><div id="res"></div></section>
+<section data-p="band" hidden><label>EIGENVAL, no SOC</label><input type="file" id="e1"><label>Fermi energy<input type="number" id="ef1" value="0" step="0.01"></label>
+<label>EIGENVAL, with SOC</label><input type="file" id="e2"><label>Fermi energy<input type="number" id="ef2" value="0" step="0.01"></label>
+<label>DOSCAR (sets no-SOC E_F)</label><input type="file" id="dos"><label>PROCAR (fat bands)</label><input type="file" id="pro">
+<label>Atoms, e.g. 1 2<input class="s" id="ions" placeholder="all"></label><label>Orbital<select id="orb"><option>all</option><option>s</option><option>p</option><option>d</option></select></label>
+<label>k labels<input class="s" id="kl" value="G X M G"></label><label>Energy min<input type="number" id="lo" value="-4"></label><label>Energy max<input type="number" id="hi" value="4"></label><small>Load the matching CIF in Structure first so k-path distances are correct.</small></section>
+<section data-p="view slab het"><button id="pos">Show POSCAR</button><textarea id="out" readonly></textarea></section>
+<div id="msg" role="status"></div>
+</aside><div id="stage"><canvas id="plot"></canvas><div id="ov"><div class="bar" id="views"><button data-o="3">3D</button><button data-o="s">Side</button><button data-o="t">Top</button><button data-o="e">End</button><button id="spin">Spin</button></div>
+<div class="bar" id="tools"><button id="zi" title="Zoom in">+</button><button id="zo" title="Zoom out">−</button><button id="fit">Fit</button><button id="png">PNG</button></div><div class="bar" id="legend"></div><div id="scale">5 Å</div><div id="shot" hidden><img alt="Structure snapshot"><br>Right-click or long-press to save. <button>Close</button></div></div></div>
+<aside id="insp"><section><b>Inspector</b><div id="checks"></div></section><section><b>Selection</b><div id="slot"></div></section><section><label>Layer along c<select id="layer"></select></label></section></aside></main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=i=>document.getElementById(i),V=(...a)=>new THREE.Vector3(...a),nums=s=>s.trim().split(/[\s,]+/).map(Number);
+const COL={H:'#e8e8e8',B:'#f2a48c',C:'#666',N:'#3b5bdb',O:'#e03131',F:'#7bd66b',Na:'#a46be0',Mg:'#6fcf3f',Al:'#b0a6a6',Si:'#d9b38c',P:'#ff8c1a',S:'#e8d21d',Cl:'#2fbf4b',Ti:'#9aa0a8',Fe:'#d9662b',Ni:'#4fbf6f',Cu:'#c87f33',Zn:'#7d80b0',Ga:'#c28f8f',As:'#bd7fe3',Se:'#ff9f00',Mo:'#3fa7a7',Te:'#d47a00',W:'#2a7fd4',Pb:'#575961',Bi:'#9e4fb5'};
+const RAD={H:.31,B:.84,C:.76,N:.71,O:.66,F:.57,Na:1.66,Mg:1.41,Al:1.21,Si:1.11,P:1.07,S:1.05,Cl:1.02,K:2.03,Ca:1.76,Ti:1.6,Fe:1.32,Ni:1.24,Cu:1.32,Zn:1.22,Ga:1.22,As:1.19,Se:1.2,Sr:1.95,Mo:1.54,Te:1.38,Cs:2.44,Ba:2.15,W:1.62,Pb:1.46,Bi:1.48};
+const col=e=>COL[e]||`hsl(${[...e].reduce((a,c)=>a+c.charCodeAt(0)*47,0)%360},55%,55%)`,rad=e=>RAD[e]||1.4;
+const say=t=>$('msg').textContent=t,wrap=x=>{x-=Math.floor(x);return x>.9999?0:x};
+const vec=(f,L)=>V().addScaledVector(L[0],f[0]).addScaledVector(L[1],f[1]).addScaledVector(L[2],f[2]);
+function frac(p,L){const d=L[0].dot(V().crossVectors(L[1],L[2]));return[0,1,2].map(i=>p.dot(V().crossVectors(L[(i+1)%3],L[(i+2)%3]))/d)}
+function cell(a,b,c,al,be,ga){const r=Math.PI/180,ca=Math.cos(al*r),cb=Math.cos(be*r),cg=Math.cos(ga*r),sg=Math.sin(ga*r),y=(ca-cb*cg)/sg;return[V(a,0,0),V(b*cg,b*sg,0),V(c*cb,c*y,c*Math.sqrt(1-cb*cb-y*y))]}
+function parseCIF(txt){const lines=txt.split(/\r?\n/),kv={},atoms=[],ops=[];
+const tok=s=>(s.match(/'[^']*'|"[^"]*"|\S+/g)||[]).map(x=>x.replace(/^['"]|['"]$/g,''));
+for(let i=0;i<lines.length;i++){let l=lines[i].trim();
+ if(l==='loop_'){const h=[];while(lines[i+1]!==undefined&&lines[i+1].trim().startsWith('_'))h.push(lines[++i].trim().toLowerCase());
+  while(lines[i+1]!==undefined&&!/^\s*(_|loop_|data_|$)/.test(lines[i+1])){const t=tok(lines[++i]);if(t[0]&&t[0][0]==='#')continue;
+   const g=n=>t[h.indexOf(n)];const op=h.findIndex(x=>/symop_operation_xyz|equiv_pos_as_xyz/.test(x));
+   if(op>=0)ops.push(t.length>h.length?t.slice(op).join(''):t[op]);
+   if(h.includes('_atom_site_fract_x'))atoms.push({el:(g('_atom_site_type_symbol')||g('_atom_site_label')).match(/[A-Z][a-z]?/)[0],site:g('_atom_site_label')||'',f:['x','y','z'].map(k=>parseFloat(g('_atom_site_fract_'+k)))})}
+ }else if(l.startsWith('_')){const t=tok(l);kv[t[0].toLowerCase()]=t[1]}}
+const p=['length_a','length_b','length_c','angle_alpha','angle_beta','angle_gamma'].map(k=>parseFloat(kv['_cell_'+k]));
+if(p.some(isNaN)||!atoms.length)throw Error('This CIF has no cell or fractional coordinates.');
+const fns=(ops.length?ops:['x,y,z']).map(o=>{const parts=o.toLowerCase().replace(/\s/g,'').split(',');return(...f)=>parts.map(e=>(e.match(/[+-]?[^+-]+/g)||[]).reduce((sum,t)=>{const sign=t[0]==='-'?-1:1,body=t.replace(/^[+-]/,''),i='xyz'.indexOf(body.slice(-1));if(i>=0)return sum+sign*f[i];const[n,d]=body.split('/');return sum+sign*n/(d||1)},0))}),out=[];
+for(const a of atoms)for(const fn of fns){const f=fn(...a.f).map(wrap);if(!out.some(b=>b.f.every((v,i)=>{const d=v-f[i];return Math.abs(d-Math.round(d))<.002})))out.push({el:a.el,site:a.site,f})}
+return{L:cell(...p),atoms:out}}
+let S={L:cell(5.64,5.64,5.64,90,90,90),atoms:[]};
+[[0,0,0],[0,.5,.5],[.5,0,.5],[.5,.5,0]].forEach(f=>{S.atoms.push({el:'Na',site:'Na1',f},{el:'Cl',site:'Cl1',f:[(f[0]+.5)%1,f[1],f[2]]})});
+const stage=$('stage'),R=new THREE.WebGLRenderer({antialias:true,alpha:true,preserveDrawingBuffer:true}),scene=new THREE.Scene(),cam=new THREE.OrthographicCamera(-1,1,1,-1,.1,4000),G=new THREE.Group();
+R.setPixelRatio(devicePixelRatio);stage.prepend(R.domElement);scene.add(G,new THREE.AmbientLight(0xffffff,.55));const dl=new THREE.DirectionalLight(0xffffff,.6);dl.position.set(1,1,2);scene.add(dl);cam.position.z=1000;
+const ball=new THREE.SphereGeometry(1,20,14);let size=10,meshes=[],marks=new THREE.Group();
+function draw(){const w=stage.clientWidth,h=stage.clientHeight,k=size*Math.max(1,h/w);R.setSize(w,h);Object.assign(cam,{left:-k*w/h,right:k*w/h,top:k,bottom:-k});cam.updateProjectionMatrix();$('scale').style.width=5*h/(2*k)+'px';R.render(scene,cam)}
+function line(a,b,c,par){par.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([a,b]),new THREE.LineBasicMaterial({color:c})))}
+function build(){elements();sel=[];G.clear();marks=new THREE.Group();meshes=[];
+const n=nums($('sc').value).map(x=>Math.max(1,Math.min(8,x|0||1))),pad=$('pad').value,L=S.L;
+const mid=vec(n.map(x=>x/2),L),lo=pad==='1'?-1:0;
+S.atoms.forEach((a,id)=>{if(hidden.has(a.el)||(LAYER&&!LAYER.has(id)))return;const st=$('style').value;const r=n.map((m,d)=>{const o=[];for(let i=pad==='1'?-1:pad==='b'?-1:0;i<(pad==='0'?m:m+1);i++){const x=a.f[d]+i;if(pad==='1'||(x>-.001&&x<(pad==='b'?m+.001:m-.001)))o.push(x)}return o});
+ for(const x of r[0])for(const y of r[1])for(const z of r[2]){if(meshes.length>4000)return;const f=[x,y,z],ghost=f.some((v,d)=>v<-.001||v>n[d]+.001);
+  const m=new THREE.Mesh(ball,new THREE.MeshPhongMaterial({color:col(a.el),shininess:70,transparent:ghost,opacity:ghost?.38:1}));m.position.copy(vec(f,L)).sub(mid);m.scale.setScalar(st==='space'?rad(a.el)*1.25:st==='stick'?.18:rad(a.el)*.45);m.userData={id,f};G.add(m);meshes.push(m)}});
+if($('bonds').checked&&$('style').value!=='space'&&meshes.length<2500)for(let i=0;i<meshes.length;i++)for(let j=i+1;j<meshes.length;j++){const a=meshes[i],b=meshes[j],d=a.position.distanceTo(b.position);if(d>.4&&d<(rad(S.atoms[a.userData.id].el)+rad(S.atoms[b.userData.id].el))*1.12){const h=a.position.clone().add(b.position).multiplyScalar(.5);bond(a.position,h,col(S.atoms[a.userData.id].el),.12);bond(h,b.position,col(S.atoms[b.userData.id].el),.12)}}
+for(let d=0;d<3;d++)for(const u of[0,1])for(const v of[0,1]){const f=[0,0,0];f[(d+1)%3]=u*n[(d+1)%3];f[(d+2)%3]=v*n[(d+2)%3];const g=[...f];g[d]=n[d];line(vec(f,L).sub(mid),vec(g,L).sub(mid),[0xe03131,0x2f9e44,0x3b5bdb][d],G)}
+polyhedra(mid);iso(mid);if(MAG&&MAG.s===S)for(const o of meshes){const m=MAG.m[o.userData.id],v=V(...m),n=v.length();if(n<.05)continue;v.normalize();const len=2+n*.5;G.add(new THREE.ArrowHelper(v,o.position.clone().addScaledVector(v,-len/2),len,m[2]<0?0x4c8dff:0xff4d4d,len*.3,len*.18))}G.add(marks);size=vec(n,L).length()*(pad==='1'?1.2:.7)+1;draw()}
+function pick(m){marks.clear();const{id,f}=m.userData,a=S.atoms[id];let im=0,eq=0;
+for(const o of meshes){const same=o.userData.id===id,sym=!same&&a.site&&S.atoms[o.userData.id].site===a.site;if(!same&&!sym)continue;
+ const h=new THREE.Mesh(ball,new THREE.MeshBasicMaterial({color:o===m?0xff2d95:same?0xffb000:0x00b8d9,wireframe:true}));h.position.copy(o.position);h.scale.copy(o.scale).multiplyScalar(1.35);marks.add(h);
+ if(same&&o!==m){im++;line(m.position,o.position,0xffb000,marks)}if(sym)eq++}
+$('info').innerHTML=`<b>${a.el} #${id+1}</b><br>Fractional: ${f.map(v=>v.toFixed(4)).join(', ')}<br>Home-cell position: ${a.f.map(v=>v.toFixed(4)).join(', ')}<br><b style="color:#d98c00">${im} periodic images</b> (orange, joined by lines)<br>${eq} atoms from the same CIF site (cyan)`;draw()}
+let last,moved=0,sel=[];const hidden=new Set();let MAG=null,VOL=null,shown,LAYER=null,layers=[];
+function elements(){if(shown===S)return;shown=S;hidden.clear();sel=[];const box=$('els');box.innerHTML='';[...new Set(S.atoms.map(a=>a.el))].forEach(e=>{const l=document.createElement('label'),c=document.createElement('input');c.type='checkbox';c.checked=true;c.onchange=()=>{c.checked?hidden.delete(e):hidden.add(e);build()};l.innerHTML=`<span><b style="color:${col(e)}">●</b> ${e}</span>`;l.append(c);box.append(l)});inspect()}
+function inspect(){LAYER=null;const L=S.L,n=S.atoms.length,row=(a,b)=>`<div class="kv"><span>${a}</span><b>${b}</b></div>`,cnt={};S.atoms.forEach(a=>cnt[a.el]=(cnt[a.el]||0)+1);
+const vol=Math.abs(L[0].dot(V().crossVectors(L[1],L[2]))),h=vol/V().crossVectors(L[0],L[1]).length();
+const z=S.atoms.map((a,i)=>[a.f[2],i]).sort((a,b)=>a[0]-b[0]);let gap=(z[0][0]+1-z[n-1][0])*h;z.slice(1).forEach((q,i)=>gap=Math.max(gap,(q[0]-z[i][0])*h));
+let best=1e9,pair='';if(n<=600)for(let i=0;i<n;i++)for(let j=i;j<n;j++){const a=S.atoms[i],b=S.atoms[j],d=a.f.map((x,k)=>{const t=b.f[k]-x;return t-Math.round(t)});for(let x=-1;x<2;x++)for(let y=-1;y<2;y++)for(let w=-1;w<2;w++){const r=vec([d[0]+x,d[1]+y,d[2]+w],L).length();if(r>.01&&r<best){best=r;pair=a.el+'–'+b.el}}}
+const ang=(i,j)=>(L[i].angleTo(L[j])*180/Math.PI).toFixed(1)+'°';
+$('checks').innerHTML=row('Formula',Object.entries(cnt).map(e=>e[0]+e[1]).join(' '))+row('Atoms',n)+row('a, b, c (Å)',L.map(v=>v.length().toFixed(3)).join(', '))+row('α, β, γ',[ang(1,2),ang(0,2),ang(0,1)].join(' '))+row('Volume',vol.toFixed(2)+' Å³')+row('Largest gap along c',gap.toFixed(2)+' Å')+(pair?row('Closest pair',pair+' '+best.toFixed(3)+' Å')+row('Overlap check',best<.7?'⚠ Atoms too close':'No severe overlap'):'');
+layers=[];let last=-9;for(const[f,i]of z){if((f-last)*h>.3)layers.push([]);layers.at(-1).push(i);last=f}
+$('layer').innerHTML='<option value="">All layers</option>'+layers.map((l,i)=>`<option value="${i}">Layer ${i+1} (${l.length} atoms)</option>`).join('');
+$('legend').innerHTML=Object.keys(cnt).map(e=>`<span><b style="color:${col(e)}">●</b> ${e}</span>`).join('')}
+const cyl=new THREE.CylinderGeometry(1,1,1,10,1,true);
+function bond(a,b,c,r){const d=b.clone().sub(a),m=new THREE.Mesh(cyl,new THREE.MeshPhongMaterial({color:c,shininess:60}));m.position.copy(a).add(b).multiplyScalar(.5);m.scale.set(r,d.length(),r);m.quaternion.setFromUnitVectors(V(0,1,0),d.normalize());G.add(m)}
+function tris(pts,c,op){const g=new THREE.BufferGeometry().setFromPoints(pts);g.computeVertexNormals();G.add(new THREE.Mesh(g,new THREE.MeshPhongMaterial({color:c,transparent:true,opacity:op,side:THREE.DoubleSide,depthWrite:false})))}
+function polyhedra(mid){const want=$('poly').value.split(/[\s,]+/);let count=0;for(const m of meshes){const a=S.atoms[m.userData.id];if(!want.includes(a.el)||++count>300)continue;const c=vec(m.userData.f,S.L).sub(mid),near=[];
+for(const b of S.atoms){if(b.el===a.el)continue;for(let i=-2;i<3;i++)for(let j=-2;j<3;j++)for(let k=-2;k<3;k++){const q=vec(b.f.map((x,d)=>x+[i,j,k][d]+Math.floor(m.userData.f[d])),S.L).sub(mid),d=q.distanceTo(c);if(d<(rad(a.el)+rad(b.el))*1.15&&near.length<16)near.push(q)}}
+const out=[];for(let i=0;i<near.length;i++)for(let j=i+1;j<near.length;j++)for(let k=j+1;k<near.length;k++){const n=near[j].clone().sub(near[i]).cross(near[k].clone().sub(near[i])),side=near.map(q=>n.dot(q.clone().sub(near[i])));if(n.length()>.01&&(side.every(x=>x<.01)||side.every(x=>x>-.01)))out.push(near[i],near[j],near[k])}
+if(out.length)tris(out,col(a.el),.3)}}
+function iso(mid){if(!VOL||VOL.s!==S)return;const{n,v,min,max}=VOL,lv=min+(max-min)*Math.pow($('iso').value/100,3),pts=[],st=n.map(x=>Math.ceil(x/48)),m=n.map((x,d)=>Math.ceil(x/st[d]));$('isov').textContent='Level '+lv.toPrecision(3)+' e/Å³';
+const at=p=>{const i=p.map((x,d)=>(x%m[d])*st[d]);return v[i[0]+n[0]*(i[1]+n[1]*i[2])]},pos=p=>vec(p.map((x,d)=>Math.min(x*st[d],n[d])/n[d]),S.L).sub(mid);
+const T=[[0,1,3,7],[0,1,5,7],[0,2,3,7],[0,2,6,7],[0,4,5,7],[0,4,6,7]];
+for(let x=0;x<m[0];x++)for(let y=0;y<m[1];y++)for(let z=0;z<m[2];z++){const c=[0,1,2,3,4,5,6,7].map(i=>[x+(i&1),y+(i>>1&1),z+(i>>2)]),val=c.map(at);if(val.every(a=>a<lv)||val.every(a=>a>=lv))continue;
+for(const t of T){const hi=t.filter(i=>val[i]>=lv),lw=t.filter(i=>val[i]<lv);if(!hi.length||!lw.length)continue;const cut=(i,j)=>pos(c[i]).lerp(pos(c[j]),(lv-val[i])/(val[j]-val[i]));
+if(hi.length===2){const q=[cut(hi[0],lw[0]),cut(hi[0],lw[1]),cut(hi[1],lw[1]),cut(hi[1],lw[0])];pts.push(q[0],q[1],q[2],q[0],q[2],q[3])}else{const one=hi.length===1?hi:lw,rest=hi.length===1?lw:hi;pts.push(...rest.map(j=>cut(one[0],j)))}}}
+if(pts.length)tris(pts,0xf2b705,.55)}
+function measure(o){const k=+$('mode').value;sel.push(o.position.clone());const p=sel,deg=r=>(r*180/Math.PI).toFixed(2)+'°';if(p.length===1)marks.clear();
+const h=new THREE.Mesh(ball,new THREE.MeshBasicMaterial({color:0xff2d95,wireframe:true}));h.position.copy(o.position);h.scale.copy(o.scale).multiplyScalar(1.35);marks.add(h);if(p.length>1)line(p.at(-2),p.at(-1),0xff2d95,marks);
+if(p.length<k){$('info').textContent=`${p.length} of ${k} atoms picked`}else{const d=(i,j)=>p[j].clone().sub(p[i]);let t;if(k===2){const f=frac(d(0,1),S.L).map(x=>x-Math.round(x));let m=1e9;for(let x=-1;x<2;x++)for(let y=-1;y<2;y++)for(let z=-1;z<2;z++)m=Math.min(m,vec([f[0]+x,f[1]+y,f[2]+z],S.L).length());t='Distance '+d(0,1).length().toFixed(4)+' Å. Shortest periodic image: '+m.toFixed(4)+' Å'}else if(k===3)t='Angle '+deg(d(1,0).angleTo(d(1,2)));else{const a=d(0,1),b=d(1,2),c=d(2,3),n1=a.cross(b),n2=b.clone().cross(c);t='Dihedral '+deg(Math.atan2(b.length()*d(0,1).dot(n2),n1.dot(n2)))}$('info').textContent=t;sel=[]}draw()}
+function poscar(t){const l=t.split(/\r?\n/),vs=[2,3,4].map(i=>V(...nums(l[i])));let k=+l[1];if(k<0)k=Math.cbrt(-k/Math.abs(vs[0].dot(V().crossVectors(vs[1],vs[2]))));vs.forEach(v=>v.multiplyScalar(k));
+const els=l[5].trim().split(/\s+/),ct=nums(l[6]);if(!isNaN(+els[0]))throw Error('This POSCAR has no element names line.');let i=7;if(/^s/i.test(l[i].trim()))i++;const cart=/^[ck]/i.test(l[i++].trim()),atoms=[];
+els.forEach((e,n)=>{for(let a=0;a<ct[n];a++){let f=nums(l[i++]).slice(0,3);if(cart)f=frac(V(...f).multiplyScalar(k),vs);atoms.push({el:e.match(/[A-Z][a-z]?/)[0],site:'',f:f.map(wrap)})}});return{s:{L:vs,atoms},end:i}}
+function load(t){if(/_cell_length_a/i.test(t))return parseCIF(t);const{s,end}=poscar(t),l=t.split(/\r?\n/);let i=end;while(i<l.length&&!l[i].trim())i++;const n=i<l.length?nums(l[i]):[];
+if(n.length===3&&n.every(x=>Number.isInteger(x)&&x>1)){const N=n[0]*n[1]*n[2],v=[],vol=Math.abs(s.L[0].dot(V().crossVectors(s.L[1],s.L[2])));while(v.length<N&&++i<l.length)for(const x of nums(l[i]))v.push(x/vol);let min=1/0,max=-1/0;for(const x of v){min=Math.min(min,x);max=Math.max(max,x)}VOL={s,n,v,min,max}}return s}
+const el=R.domElement;
+el.onpointerdown=e=>{last=[e.clientX,e.clientY];moved=0;el.setPointerCapture(e.pointerId)};
+el.onpointermove=e=>{if(!last)return;const x=e.clientX-last[0],y=e.clientY-last[1];moved+=Math.abs(x)+Math.abs(y);last=[e.clientX,e.clientY];G.quaternion.premultiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(y*.008,x*.008,0)));draw()};
+el.onpointerup=e=>{last=null;if(moved>5)return;const b=el.getBoundingClientRect(),rc=new THREE.Raycaster();rc.setFromCamera({x:(e.clientX-b.left)/b.width*2-1,y:1-(e.clientY-b.top)/b.height*2},cam);const h=rc.intersectObjects(meshes)[0];if(h)$('mode').value==='images'?pick(h.object):measure(h.object)};
+el.onwheel=e=>{e.preventDefault();size*=e.deltaY>0?1.1:.9;draw()};
+document.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{const d='abc'.indexOf(b.dataset.v);G.quaternion.setFromUnitVectors(S.L[d].clone().normalize(),V(0,0,1));draw()});
+function slab(s,hkl,layers,vac,shift=0){const g=(a,b)=>b?g(b,a%b):Math.abs(a),c=hkl.reduce(g,0);if(hkl.length!==3||!c||hkl.some(x=>!Number.isInteger(x)||Math.abs(x)>6))throw Error('Enter three integers from -6 to 6, not all zero.');
+const h=hkl.map(x=>x/c),all=[];for(let i=-7;i<8;i++)for(let j=-7;j<8;j++)for(let k=-7;k<8;k++){const d=i*h[0]+j*h[1]+k*h[2];if((i||j||k)&&(d===0||d===1))all.push({d,p:vec([i,j,k],s.L)})}
+all.sort((a,b)=>a.p.lengthSq()-b.p.lengthSq());const plane=all.filter(x=>!x.d),u=plane[0].p;let v,best=1e9;for(const x of plane){const ar=V().crossVectors(u,x.p).length();if(ar>.01&&ar<best-.001){best=ar;v=x.p}}
+const w=all.find(x=>x.d).p,n=V().crossVectors(u,v).normalize();if(n.dot(w)<0){v=v.clone().negate();n.negate()}
+const A=[u,v,w],e1=u.clone().normalize(),e2=V().crossVectors(n,e1),atoms=[];
+for(const a of s.atoms){const f=frac(vec(a.f,s.L),A);f[2]=wrap(f[2]-shift);for(let i=0;i<layers;i++){const p=vec([wrap(f[0]),wrap(f[1]),f[2]+i],A);atoms.push({el:a.el,site:a.site,p:V(p.dot(e1),p.dot(e2),p.dot(n))})}}
+const z=atoms.map(a=>a.p.z),min=Math.min(...z),t=Math.max(...z)-min,L=[V(u.length(),0,0),V(v.dot(e1),v.dot(e2),0),V(0,0,t+vac)];
+atoms.forEach(a=>{a.p.z+=vac/2-min;a.f=frac(a.p,L).map(wrap)});return{L,atoms,t}}
+function supers(s,max){const out=[],[a,b]=s.L;for(let N=1;N<=max;N++)for(let p=1;p<=N;p++)if(N%p===0)for(let q=0;q<N/p;q++){let u=a.clone().multiplyScalar(p).addScaledVector(b,q),v=b.clone().multiplyScalar(N/p);
+for(let i=0;i<30;i++){if(v.lengthSq()<u.lengthSq())[u,v]=[v,u];const m=Math.round(u.dot(v)/u.lengthSq());if(!m)break;v.addScaledVector(u,-m)}
+if(u.dot(v)<0)v.negate();if(u.x*v.y-u.y*v.x<0)[u,v]=[v,u];out.push({N,u,v})}return out}
+const shape=(u,v)=>[u.length(),u.dot(v)/u.length(),Math.abs(u.x*v.y-u.y*v.x)/u.length()];
+function mism(a,b){const x=a[0]/b[0],z=a[2]/b[2],y=(a[1]-x*b[1])/b[2],T=x*x+y*y+z*z,D=(x*z)**2,q=Math.sqrt(Math.max(0,T*T/4-D));return Math.max(Math.abs(Math.sqrt(T/2+q)-1),Math.abs(Math.sqrt(T/2-q)-1))}
+function fill(s,m){const out=[],F=(p)=>{const d=m.u.x*m.v.y-m.u.y*m.v.x;return[(p.x*m.v.y-p.y*m.v.x)/d,(m.u.x*p.y-m.u.y*p.x)/d]};
+for(const a of s.atoms){const seen=new Set();for(let i=-32;i<=32;i++)for(let j=-32;j<=32;j++){const p=a.p.clone().addScaledVector(s.L[0],i).addScaledVector(s.L[1],j),f=F(p).map(wrap),k=f.map(x=>x.toFixed(3)).join();if(!seen.has(k)){seen.add(k);out.push({el:a.el,f,z:a.p.z})}if(seen.size>=m.N)i=j=99}}return out}
+function join(A,B,m){const gap=+$('gap').value,vac=+$('hv').value,L=[m.a.u,m.a.v,V(0,0,A.t+B.t+gap+vac)],z0=s=>Math.min(...s.atoms.map(a=>a.p.z));
+const put=(s,q,off,tag)=>fill(s,q).map(a=>({el:a.el,site:tag+a.el,f:[a.f[0],a.f[1],(a.z-z0(s)+off)/L[2].z]}));
+S={L,atoms:[...put(A,m.a,vac/2,'sub-'),...put(B,m.b,vac/2+A.t+gap,'film-')]};build()}
+const guard=f=>async e=>{try{say('');await f(e)}catch(x){say(x.message)}};
+$('cif').onchange=guard(async e=>{VOL=null;S=load(await e.target.files[0].text());build();say(S.atoms.length+' atoms in the cell.')});
+$('cut').onclick=guard(()=>{S=slab(S,nums($('hkl').value),Math.max(1,+$('layers').value|0),+$('vac').value,+$('shift').value);$('pad').value='b';build();say(`Slab: ${S.atoms.length} atoms, ${S.t.toFixed(2)} Å thick. Load the CIF again to cut a different face.`)});
+$('match').onclick=guard(async()=>{const get=async(f,h)=>{if(!$(f).files[0])throw Error('Choose both CIF files.');return slab(parseCIF(await $(f).files[0].text()),nums($(h).value),Math.max(1,+$('hl').value|0),10)};
+const A=await get('f1','h1'),B=await get('f2','h2'),N=Math.min(30,+$('maxn').value),sa=supers(A,N),sb=supers(B,N),c=[];
+for(const a of sa){const x=shape(a.u,a.v);for(const b of sb){let m=mism(x,shape(b.u,b.v)),q=b;const alt={N:b.N,u:b.v,v:b.u.clone().negate()},m2=mism(x,shape(alt.u,alt.v));if(m2<m){m=m2;q=alt}c.push({a,b:q,m,n:a.N*A.atoms.length+b.N*B.atoms.length})}}
+c.sort((x,y)=>Math.round(x.m*1000)-Math.round(y.m*1000)||x.n-y.n);$('res').innerHTML='';
+c.slice(0,8).forEach(m=>{const b=document.createElement('button');b.textContent=`${(m.m*100).toFixed(2)}% strain, ${m.n} atoms (${m.a.N}:${m.b.N})`;b.onclick=()=>join(A,B,m);$('res').append(b)});join(A,B,c[0]);say('Lowest mismatch is shown. Pick another to compare cell size.')});
+$('pos').onclick=()=>{const els=[...new Set(S.atoms.map(a=>a.el))];$('out').value=['Lattice Workbench','1.0',...S.L.map(v=>v.toArray().map(x=>x.toFixed(8)).join(' ')),els.join(' '),els.map(e=>S.atoms.filter(a=>a.el===e).length).join(' '),'Direct',...els.flatMap(e=>S.atoms.filter(a=>a.el===e).map(a=>a.f.map(x=>x.toFixed(8)).join(' ')))].join('\n');$('out').select()};
+const D={};
+function eig(t){const l=t.split(/\r?\n/),spin=nums(l[0])[3]===2,k=[],E=[];for(const s of l.slice(6)){if(!s.trim())continue;const x=s.trim().split(/\s+/);if(/E[+-]/i.test(x[0])){k.push(x.slice(0,3).map(Number));E.push([])}else if(E.length)E.at(-1).push(spin?[+x[1],+x[2]]:[+x[1]])}if(!k.length)throw Error('That is not an EIGENVAL file.');return{k,E}}
+function dosc(t){const l=t.split(/\r?\n/),h=nums(l[5]);$('ef1').value=h[3];return l.slice(6,6+h[2]).map(s=>{const x=nums(s);return[x[0],x.length>4?x[1]+x[2]:x[1]]})}
+function procar(t){const k=[];let b,first;for(const s of t.split('\n')){const x=s.trim().split(/\s+/);if(x[0]==='k-point')k.push([]);else if(x[0]==='band'){b={e:+x[4],w:[],h:[]};k.at(-1).push(b);first=true}else if(x[0]==='ion'&&b&&first)b.h=x.slice(1);else if(x[0]==='tot')first=false;else if(first&&b&&b.h.length&&/^\d+$/.test(x[0]))b.w[x[0]-1]=x.slice(1).map(Number)}return k}
+function plot(){const c=$('plot'),W=stage.clientWidth,H=stage.clientHeight,r=devicePixelRatio;c.width=W*r;c.height=H*r;const g=c.getContext('2d');g.scale(r,r);
+const css=getComputedStyle(document.body),fg=css.color,lo=+$('lo').value,hi=+$('hi').value,Y=e=>10+(hi-e)/(hi-lo)*(H-40),w=D.dos?W*.72:W-15,x0=48;g.font='12px sans-serif';g.fillStyle=g.strokeStyle=fg;
+if(!D.e1&&!D.e2&&!D.dos){g.fillText('Load EIGENVAL or DOSCAR to plot.',20,30);return}
+for(let i=0;i<=8;i++){const e=lo+(hi-lo)*i/8;g.fillText(e.toFixed(1),8,Y(e)+4)}
+const xs=d=>{const rec=[0,1,2].map(i=>V().crossVectors(S.L[(i+1)%3],S.L[(i+2)%3]).divideScalar(S.L[0].dot(V().crossVectors(S.L[1],S.L[2]))));const s=d.k.slice(1).map((k,i)=>vec(k,rec).distanceTo(vec(d.k[i],rec))),med=[...s].sort((a,b)=>a-b)[s.length>>1];let t=0;const x=[0,...s.map(v=>t+=v>5*med?0:v)];return x.map(v=>x0+v/(t||1)*(w-x0))};
+g.save();g.beginPath();g.rect(x0,10,W,H-40);g.clip();
+[['e1','ef1','#3b82f6'],['e2','ef2','#e8590c']].forEach(([n,f,col])=>{const d=D[n];if(!d)return;const x=xs(d),ef=+$(f).value;g.strokeStyle=col;g.lineWidth=1.3;for(let b=0;b<d.E[0].length;b++)for(let sp=0;sp<d.E[0][0].length;sp++){g.setLineDash(sp?[4,3]:[]);g.beginPath();d.E.forEach((k,i)=>g[i?'lineTo':'moveTo'](x[i],Y(k[b][sp]-ef)));g.stroke()}});g.setLineDash([]);
+const base=D.e1||D.e2;if(D.pro&&base){const x=xs(base),ions=$('ions').value.trim()?nums($('ions').value):null,o=$('orb').value;g.fillStyle='#d6336c88';D.pro.slice(0,x.length).forEach((bs,i)=>bs.forEach(b=>{let s=0;b.w.forEach((row,a)=>{if(ions&&!ions.includes(a+1))return;row.slice(0,-1).forEach((v,j)=>{const nm=b.h[j]||'';if(o==='all'||(o==='p'?/^p/:o==='d'?/^(d|x2)/:/^s$/).test(nm))s+=v})});if(s>.02){g.beginPath();g.arc(x[i],Y(b.e-+$(D.e1?'ef1':'ef2').value),Math.min(6,6*Math.sqrt(s)),0,7);g.fill()}}))}
+if(D.dos){const ef=+$('ef1').value,v=D.dos.filter(p=>p[0]-ef>=lo&&p[0]-ef<=hi),m=Math.max(...v.map(p=>p[1]),1e-9);g.strokeStyle='#3b82f6';g.beginPath();v.forEach((p,i)=>g[i?'lineTo':'moveTo'](w+12+p[1]/m*(W-w-24),Y(p[0]-ef)));g.stroke()}
+g.strokeStyle=fg;g.lineWidth=.7;g.setLineDash([3,3]);g.beginPath();g.moveTo(x0,Y(0));g.lineTo(W,Y(0));g.stroke();g.restore();g.setLineDash([]);g.fillStyle=g.strokeStyle=fg;g.strokeRect(x0,10,w-x0,H-40);
+if(base){const x=xs(base),lab=$('kl').value.split(/\s+/),t=[0];base.k.forEach((k,i)=>{const p=base.k[i-1];if(p&&k.every((v,j)=>Math.abs(v-p[j])<1e-6))t.push(i)});t.push(x.length-1);t.forEach((i,n)=>{g.beginPath();g.moveTo(x[i],10);g.lineTo(x[i],H-30);g.stroke();g.fillText((lab[n]||'').replace(/^G$/,'Γ'),x[i]-4,H-14)})}
+g.fillText('E − E_F (eV): blue no SOC, orange SOC'+(D.dos?', DOS right':''),x0+4,H-1)}
+[['e1',eig],['e2',eig],['dos',dosc],['pro',procar]].forEach(([n,fn])=>$(n).onchange=guard(async e=>{D[n]=fn(await e.target.files[0].text());plot()}));
+['ef1','ef2','ions','orb','kl','lo','hi'].forEach(i=>$(i).oninput=guard(plot));['pad','sc','bonds','style','poly','iso'].forEach(i=>$(i).onchange=guard(build));
+let tab='view';function resize(){tab==='band'?plot():draw()}
+document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{tab=b.dataset.t;document.querySelectorAll('[data-t]').forEach(x=>x.classList.toggle('on',x===b));document.querySelectorAll('[data-p]').forEach(p=>p.hidden=!p.dataset.p.split(' ').includes(tab));R.domElement.style.display=tab==='band'?'none':'block';$('plot').style.display=tab==='band'?'block':'none';stage.classList.toggle('plot',tab==='band');$('ov').hidden=$('insp').hidden=tab==='band';document.querySelector('main').style.gridTemplateColumns=tab==='band'&&innerWidth>900?'290px minmax(0,1fr)':'';resize()});
+addEventListener('resize',resize);$('mode').onchange=()=>{sel=[];marks.clear();draw()};function orient(o){if(o==='t')return S.L[2].clone();return o==='s'?S.L[0].clone():o==='e'?S.L[1].clone():S.L[0].clone().normalize().add(S.L[1].clone().normalize().multiplyScalar(.45)).add(S.L[2].clone().normalize().multiplyScalar(.3))}
+function look(o){const z=orient(o).normalize(),up=(o==='t'?S.L[1]:S.L[2]).clone(),y=up.addScaledVector(z,-up.dot(z)).normalize(),x=V().crossVectors(y,z);G.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x,y,z).transpose());draw()}
+document.querySelectorAll('[data-o]').forEach(b=>b.onclick=()=>look(b.dataset.o));
+const zoom=f=>{size*=f;draw()};$('zi').onclick=()=>zoom(.85);$('zo').onclick=()=>zoom(1.18);$('fit').onclick=()=>build();
+let spin=0;const turn=()=>{if(!spin)return;G.rotateOnWorldAxis(V(0,1,0),.008);draw();requestAnimationFrame(turn)};$('spin').onclick=()=>{spin=!spin;$('spin').classList.toggle('on',spin);turn()};
+$('png').onclick=()=>{draw();$('shot').querySelector('img').src=R.domElement.toDataURL();$('shot').hidden=false};$('shot').querySelector('button').onclick=()=>$('shot').hidden=true;
+$('layer').onchange=e=>{LAYER=e.target.value===''?null:new Set(layers[e.target.value]);build()};
+$('mag').onchange=guard(async e=>{const l=(await e.target.files[0].text()).split('\n'),T={};for(let i=0;i<l.length;i++){const h=l[i].match(/magnetization \(([xyz])\)/);if(!h)continue;const rows=[];let j=i+1;while(j<l.length&&!/^-{5}/.test(l[j].trim()))j++;for(j++;j<l.length&&/^\s*\d+\s/.test(l[j]);j++)rows.push(+l[j].trim().split(/\s+/).at(-1));T[h[1]]=rows}
+if(!T.x)throw Error('No magnetization table found. Run VASP with LORBIT = 11.');if(T.x.length!==S.atoms.length)throw Error(`OUTCAR has ${T.x.length} atoms but the structure has ${S.atoms.length}.`);
+MAG={s:S,m:T.x.map((v,i)=>T.y&&T.z?[v,T.y[i],T.z[i]]:[0,0,v])};build();say('Moments shown (last step in OUTCAR).')});
+$('slot').append($('info'));build();look('3');
+</script></body></html>
