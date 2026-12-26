@@ -5,7 +5,7 @@ Browser-based crystal viewer (periodic images, polyhedra, isosurfaces, magnetic 
 ## Publish with GitHub Pages
 1. Create a public repository and upload these files to the main branch.
 2. Settings > Pages > Deploy from a branch > main, / (root) > Save.
-3. The site appears at https://USERNAME.github.io/REPOSITORY/
+3. The site appears at https://matviz.co
 
 ## Not implemented yet
 - VESTA: 2D slices, lattice planes, thermal ellipsoids, partial occupancy, diffraction
