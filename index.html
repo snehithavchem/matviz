@@ -22,10 +22,11 @@ main{display:grid;grid-template-columns:290px minmax(0,1fr) 270px;align-items:st
 #shot{position:absolute;inset:8%;background:#152033;border:1px solid #fff5;padding:8px;text-align:center}#shot img{max-width:100%;max-height:90%}
 .kv{display:flex;justify-content:space-between;gap:8px}.kv b{text-align:right}
 @media(max-width:900px){main{grid-template-columns:1fr}aside{max-height:none}#stage{height:65vh}}
+#msg:not(:empty){position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:20;background:var(--t);color:var(--p);padding:10px 16px;border-radius:8px;max-width:92vw}
 </style></head><body>
 <header><h1>Lattice Workbench</h1><button data-t="view" class="on">Structure</button><button data-t="slab">Slab</button><button data-t="het">Heterojunction</button><button data-t="band">Bands and DOS</button></header>
 <main><aside>
-<section data-p="view"><label>Open CIF, POSCAR or CHGCAR</label><input type="file" id="cif">
+<section data-p="view"><label>Open CIF, POSCAR or CHGCAR</label><input type="file" id="cif"><label>Element names, if the file has none<input class="s" id="names" placeholder="e.g. Mg O"></label>
 <label>Style<select id="style"><option value="ball">Ball and stick</option><option value="space">Space filling</option><option value="stick">Sticks</option></select></label>
 <label>Polyhedra around<input class="s" id="poly" placeholder="e.g. Na Ti"></label><div id="els"></div>
 <label>Click does<select id="mode"><option value="images">Show periodic images</option><option value="2">Measure distance</option><option value="3">Measure angle</option><option value="4">Measure dihedral</option></select></label>
@@ -36,8 +37,8 @@ main{display:grid;grid-template-columns:290px minmax(0,1fr) 270px;align-items:st
 <div id="info">Click an atom to see its periodic images. Drag to rotate, scroll to zoom.</div></section>
 <section data-p="slab" hidden><small>Cuts the structure currently in the viewer. Indices refer to its cell.</small>
 <label>Miller h k l<input class="s" id="hkl" value="1 1 1"></label><label>Repeat units<input type="number" id="layers" value="3" min="1"></label><label>Vacuum (Å)<input type="number" id="vac" value="15"></label><label>Termination shift (0–1)<input type="number" id="shift" value="0" step="0.05"></label><button id="cut">Cut slab</button></section>
-<section data-p="het" hidden><label>Substrate CIF</label><input type="file" id="f1" accept=".cif"><label>h k l<input class="s" id="h1" value="0 0 1"></label>
-<label>Film CIF (takes the strain)</label><input type="file" id="f2" accept=".cif"><label>h k l<input class="s" id="h2" value="0 0 1"></label>
+<section data-p="het" hidden><label>Substrate CIF or POSCAR</label><input type="file" id="f1"><label>h k l<input class="s" id="h1" value="0 0 1"></label>
+<label>Film CIF or POSCAR (takes the strain)</label><input type="file" id="f2"><label>h k l<input class="s" id="h2" value="0 0 1"></label>
 <label>Repeat units each<input type="number" id="hl" value="2"></label><label>Max area multiple<input type="number" id="maxn" value="16" max="30"></label><label>Interface gap (Å)<input type="number" id="gap" value="2.5"></label><label>Vacuum (Å)<input type="number" id="hv" value="15"></label><button id="match">Find matches</button><div id="res"></div></section>
 <section data-p="band" hidden><label>EIGENVAL, no SOC</label><input type="file" id="e1"><label>Fermi energy<input type="number" id="ef1" value="0" step="0.01"></label>
 <label>EIGENVAL, with SOC</label><input type="file" id="e2"><label>Fermi energy<input type="number" id="ef2" value="0" step="0.01"></label>
@@ -123,7 +124,7 @@ function measure(o){const k=+$('mode').value;sel.push(o.position.clone());const 
 const h=new THREE.Mesh(ball,new THREE.MeshBasicMaterial({color:0xff2d95,wireframe:true}));h.position.copy(o.position);h.scale.copy(o.scale).multiplyScalar(1.35);marks.add(h);if(p.length>1)line(p.at(-2),p.at(-1),0xff2d95,marks);
 if(p.length<k){$('info').textContent=`${p.length} of ${k} atoms picked`}else{const d=(i,j)=>p[j].clone().sub(p[i]);let t;if(k===2){const f=frac(d(0,1),S.L).map(x=>x-Math.round(x));let m=1e9;for(let x=-1;x<2;x++)for(let y=-1;y<2;y++)for(let z=-1;z<2;z++)m=Math.min(m,vec([f[0]+x,f[1]+y,f[2]+z],S.L).length());t='Distance '+d(0,1).length().toFixed(4)+' Å. Shortest periodic image: '+m.toFixed(4)+' Å'}else if(k===3)t='Angle '+deg(d(1,0).angleTo(d(1,2)));else{const a=d(0,1),b=d(1,2),c=d(2,3),n1=a.cross(b),n2=b.clone().cross(c);t='Dihedral '+deg(Math.atan2(b.length()*d(0,1).dot(n2),n1.dot(n2)))}$('info').textContent=t;sel=[]}draw()}
 function poscar(t){const l=t.split(/\r?\n/),vs=[2,3,4].map(i=>V(...nums(l[i])));let k=+l[1];if(k<0)k=Math.cbrt(-k/Math.abs(vs[0].dot(V().crossVectors(vs[1],vs[2]))));vs.forEach(v=>v.multiplyScalar(k));
-const els=l[5].trim().split(/\s+/),ct=nums(l[6]);if(!isNaN(+els[0]))throw Error('This POSCAR has no element names line.');let i=7;if(/^s/i.test(l[i].trim()))i++;const cart=/^[ck]/i.test(l[i++].trim()),atoms=[];
+let els=l[5].trim().split(/\s+/),ct=nums(l[6]),i=7;if(!isNaN(+els[0])){ct=nums(l[5]);i=6;els=($('names').value.trim()||l[0].trim()).split(/[\s,]+/);if(els.length!==ct.length||!els.every(e=>e.replace(/_.*/,'') in RAD||e.replace(/_.*/,'') in COL))throw Error(`This POSCAR has no element names. Type ${ct.length} of them in the "Element names" box, then choose the file again.`)}if(/^s/i.test(l[i].trim()))i++;const cart=/^[ck]/i.test(l[i++].trim()),atoms=[];
 els.forEach((e,n)=>{for(let a=0;a<ct[n];a++){let f=nums(l[i++]).slice(0,3);if(cart)f=frac(V(...f).multiplyScalar(k),vs);atoms.push({el:e.match(/[A-Z][a-z]?/)[0],site:'',f:f.map(wrap)})}});return{s:{L:vs,atoms},end:i}}
 function load(t){if(/_cell_length_a/i.test(t))return parseCIF(t);const{s,end}=poscar(t),l=t.split(/\r?\n/);let i=end;while(i<l.length&&!l[i].trim())i++;const n=i<l.length?nums(l[i]):[];
 if(n.length===3&&n.every(x=>Number.isInteger(x)&&x>1)){const N=n[0]*n[1]*n[2],v=[],vol=Math.abs(s.L[0].dot(V().crossVectors(s.L[1],s.L[2])));while(v.length<N&&++i<l.length)for(const x of nums(l[i]))v.push(x/vol);let min=1/0,max=-1/0;for(const x of v){min=Math.min(min,x);max=Math.max(max,x)}VOL={s,n,v,min,max}}return s}
@@ -154,7 +155,7 @@ S={L,atoms:[...put(A,m.a,vac/2,'sub-'),...put(B,m.b,vac/2+A.t+gap,'film-')]};bui
 const guard=f=>async e=>{try{say('');await f(e)}catch(x){say(x.message)}};
 $('cif').onchange=guard(async e=>{VOL=null;S=load(await e.target.files[0].text());build();say(S.atoms.length+' atoms in the cell.')});
 $('cut').onclick=guard(()=>{S=slab(S,nums($('hkl').value),Math.max(1,+$('layers').value|0),+$('vac').value,+$('shift').value);$('pad').value='b';build();say(`Slab: ${S.atoms.length} atoms, ${S.t.toFixed(2)} Å thick. Load the CIF again to cut a different face.`)});
-$('match').onclick=guard(async()=>{const get=async(f,h)=>{if(!$(f).files[0])throw Error('Choose both CIF files.');return slab(parseCIF(await $(f).files[0].text()),nums($(h).value),Math.max(1,+$('hl').value|0),10)};
+$('match').onclick=guard(async()=>{const get=async(f,h)=>{if(!$(f).files[0])throw Error('Choose both structure files.');return slab(load(await $(f).files[0].text()),nums($(h).value),Math.max(1,+$('hl').value|0),10)};
 const A=await get('f1','h1'),B=await get('f2','h2'),N=Math.min(30,+$('maxn').value),sa=supers(A,N),sb=supers(B,N),c=[];
 for(const a of sa){const x=shape(a.u,a.v);for(const b of sb){let m=mism(x,shape(b.u,b.v)),q=b;const alt={N:b.N,u:b.v,v:b.u.clone().negate()},m2=mism(x,shape(alt.u,alt.v));if(m2<m){m=m2;q=alt}c.push({a,b:q,m,n:a.N*A.atoms.length+b.N*B.atoms.length})}}
 c.sort((x,y)=>Math.round(x.m*1000)-Math.round(y.m*1000)||x.n-y.n);$('res').innerHTML='';
@@ -190,5 +191,6 @@ $('layer').onchange=e=>{LAYER=e.target.value===''?null:new Set(layers[e.target.v
 $('mag').onchange=guard(async e=>{const l=(await e.target.files[0].text()).split('\n'),T={};for(let i=0;i<l.length;i++){const h=l[i].match(/magnetization \(([xyz])\)/);if(!h)continue;const rows=[];let j=i+1;while(j<l.length&&!/^-{5}/.test(l[j].trim()))j++;for(j++;j<l.length&&/^\s*\d+\s/.test(l[j]);j++)rows.push(+l[j].trim().split(/\s+/).at(-1));T[h[1]]=rows}
 if(!T.x)throw Error('No magnetization table found. Run VASP with LORBIT = 11.');if(T.x.length!==S.atoms.length)throw Error(`OUTCAR has ${T.x.length} atoms but the structure has ${S.atoms.length}.`);
 MAG={s:S,m:T.x.map((v,i)=>T.y&&T.z?[v,T.y[i],T.z[i]]:[0,0,v])};build();say('Moments shown (last step in OUTCAR).')});
+document.querySelectorAll('input[type=file]').forEach(i=>i.addEventListener('click',()=>i.value=''));
 $('slot').append($('info'));build();look('3');
 </script></body></html>
